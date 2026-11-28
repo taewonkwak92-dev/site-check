@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1b1d1f">
+<title>현장 인원체크</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE: 현장 게시판처럼 단순하고 큼직하게
+   IDEA: 안전모 스티커·출입 표지판
+   PICTURE: 근로자 화면은 큰 출근 버튼, 관리자 화면은 지도
+   COLOUR/TYPE: 안전 노랑 #ffd400, 먹색 #1b1d1f, 초록/빨강 상태 / Noto Sans KR
+   LAYOUT: 한 줄 세로 흐름, 폰 우선 */
+:root{color-scheme:light;--y:#ffd400;--ink:#1b1d1f;--bg:#f4f4f1;--card:#fff;--line:#dcdcd6;--ok:#11823b;--bad:#c62828;--mut:#666}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--ink);color:#fff;padding:14px max(4vw,16px);display:flex;align-items:center;gap:12px;border-bottom:6px solid var(--y)}
+header .mark{width:38px;height:38px;flex:none}
+header h1{font-size:20px;margin:0;font-weight:900;line-height:1.2}
+header small{display:block;color:#bbb;font-size:13px;font-weight:400}
+main{max-width:760px;margin:0 auto;padding:18px max(4vw,14px) 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:14px}
+h2{font-size:21px;margin:0 0 10px}
+h3{font-size:17px;margin:16px 0 6px}
+label{display:block;font-weight:700;margin:12px 0 4px}
+input[type=text],input[type=tel],input[type=password],input[type=number],input[type=date]{width:100%;font:inherit;font-size:18px;padding:12px;border:2px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+input:focus,button:focus-visible{outline:3px solid #2962ff;outline-offset:2px}
+button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:12px 16px;min-height:48px;cursor:pointer;background:#e7e7e2;color:var(--ink)}
+button:disabled{opacity:.5}
+.big{display:block;width:100%;font-size:26px;font-weight:900;padding:22px;border-radius:16px;margin-top:12px}
+.go{background:var(--y);box-shadow:0 5px 0 #c9a700}
+.go:active{transform:translateY(3px);box-shadow:0 2px 0 #c9a700}
+.out{background:var(--ink);color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1 1 auto}
+.chk{display:flex;gap:10px;align-items:flex-start;font-weight:500;margin:10px 0}
+.chk input{width:24px;height:24px;flex:none;margin-top:2px}
+.notice{font-size:14px;color:#333;background:#fafaf6;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.notice table{width:100%;border-collapse:collapse}
+.notice th{text-align:left;width:7.5em;vertical-align:top;padding:4px 6px 4px 0;font-weight:700}
+.notice td{padding:4px 0}
+.msg{margin-top:12px;padding:14px;border-radius:12px;font-weight:700;font-size:18px;display:none}
+.msg.ok{display:block;background:#e5f4ea;color:var(--ok)}
+.msg.bad{display:block;background:#fdeaea;color:var(--bad)}
+.msg.info{display:block;background:#eef1f7;color:#223}
+.state{font-size:15px;color:var(--mut)}
+.state b{color:var(--ink)}
+.banner{background:var(--bad);color:#fff;border-radius:14px;padding:16px;margin-bottom:14px}
+.banner h2{color:#fff}
+.banner button{background:#fff;color:var(--bad)}
+.link{background:none;padding:6px;min-height:44px;color:#455;text-decoration:underline;font-weight:500}
+.tabs{display:flex;gap:6px;margin-bottom:14px;overflow-x:auto}
+.tabs button{flex:1 0 auto;background:#e2e2dc}
+.tabs button.on{background:var(--ink);color:#fff}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.stat b{display:block;font-size:clamp(34px,9vw,48px);line-height:1.05;font-weight:900}
+.stat.main{background:var(--y);border-color:#e0b900}
+table.list{width:100%;border-collapse:collapse;font-size:15px}
+table.list th,table.list td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+table.list td.w{white-space:normal}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:13px;font-weight:700}
+.t-in{background:#e5f4ea;color:var(--ok)}.t-out{background:#eee;color:#555}.t-bad{background:#fdeaea;color:var(--bad)}
+.scroll{overflow-x:auto}
+#map{height:min(62vh,520px);border-radius:12px;border:1px solid var(--line);margin:10px 0;z-index:0}
+.seg{display:flex;gap:6px}.seg button{flex:1}.seg button.on{background:var(--y)}
+.hide{display:none!important}
+@media(max-width:600px){table.list{font-size:13px}}
+</style>
+</head>
+<body>
+<header>
+  <svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3c-7 0-12 6-12 13 0 9 12 21 12 21s12-12 12-21C32 9 27 3 20 3z" fill="#ffd400"/><path d="M12 17a8 8 0 0 1 16 0z" fill="#1b1d1f"/><rect x="10" y="16.5" width="20" height="3" rx="1.5" fill="#1b1d1f"/></svg>
+  <div><h1 id="siteTitle">현장 인원체크</h1><small id="subTitle">GPS 출근 확인</small></div>
+</header>
+
+<main>
+  <!-- 서버 주소 미설정 -->
+  <section id="vSetup" class="card hide">
+    <h2>서버 주소가 아직 없습니다</h2>
+    <p>index.html 맨 아래의 <b>API_URL</b>에 구글 Apps Script 웹앱 주소를 붙여 넣어 주세요. 설치가이드 4단계를 참고하세요.</p>
+  </section>
+
+  <!-- 근로자: 동의 -->
+  <section id="vConsent" class="hide">
+    <div class="card">
+      <h2>처음 한 번만 등록해 주세요</h2>
+      <label for="fName">이름</label>
+      <input id="fName" type="text" autocomplete="name" placeholder="홍길동">
+      <label for="fTeam">소속 (협력업체·공종)</label>
+      <input id="fTeam" type="text" placeholder="○○건설 / 철근">
+      <label for="fPhone">휴대폰 뒤 4자리 <span class="state">(동명이인 구분용)</span></label>
+      <input id="fPhone" type="tel" inputmode="numeric" maxlength="4" placeholder="1234">
+    </div>
+    <div class="card">
+      <h2>개인정보·위치정보 수집 동의</h2>
+      <div class="notice"><table>
+        <tr><th>수집 목적</th><td>현장 출입 인원 확인, 출퇴근 기록, 비상시 인원 점호</td></tr>
+        <tr><th>수집 항목</th><td>이름, 소속, 휴대폰 뒤 4자리, <b>출근·퇴근·점호 버튼을 누른 순간의 위치(GPS 좌표)</b>와 시각</td></tr>
+        <tr><th>수집 방법</th><td>버튼을 누를 때만 1회 측정합니다. 근무 중 위치를 계속 추적하지 않습니다.</td></tr>
+        <tr><th>보유 기간</th><td id="keepTxt">수집일로부터 90일 후 자동 삭제</td></tr>
+        <tr><th>거부 권리</th><td>동의를 거부할 수 있으며, 거부 시 기존 방식(출근부 서명 등)으로 출근을 확인합니다. 거부해도 불이익은 없습니다.</td></tr>
+      </table></div>
+      <label class="chk"><input type="checkbox" id="c1"> <span>[필수] 개인정보 수집·이용에 동의합니다.</span></label>
+      <label class="chk"><input type="checkbox" id="c2"> <span>[필수] 위치정보 수집·이용에 동의합니다.</span></label>
+      <button class="big go" id="btnConsent">동의하고 시작</button>
+      <div class="msg" id="consentMsg"></div>
+    </div>
+  </section>
+
+  <!-- 근로자: 메인 -->
+  <section id="vWorker" class="hide">
+    <div class="banner hide" id="rollBanner">
+      <h2>비상 인원 점호 중</h2>
+      <p id="rollMemo" style="margin:0 0 10px">지금 위치를 확인해 응답해 주세요.</p>
+      <button class="big" id="btnRoll">내 위치 응답하기</button>
+    </div>
+    <div class="card">
+      <div class="state" id="who"></div>
+      <button class="big go" id="btnIn">출근 체크</button>
+      <button class="big out" id="btnOut">퇴근 체크</button>
+      <div class="msg" id="workMsg"></div>
+      <p class="state" style="margin-top:14px">버튼을 누르면 휴대폰 위치 권한을 물어봅니다. <b>'허용'</b>을 눌러 주세요. 실내보다 야외에서 정확합니다.</p>
+    </div>
+    <div class="row">
+      <button class="link" id="btnEdit">내 정보 수정</button>
+      <button class="link" id="btnWithdraw">동의 철회</button>
+      <button class="link" id="btnAdminLink">관리자</button>
+    </div>
+  </section>
+
+  <!-- 관리자: 로그인 -->
+  <section id="vLogin" class="card hide">
+    <h2>관리자 로그인</h2>
+    <label for="fPin">관리자 PIN</label>
+    <input id="fPin" type="password" inputmode="numeric" autocomplete="current-password">
+    <button class="big go" id="btnLogin">들어가기</button>
+    <div class="msg" id="loginMsg"></div>
+    <button class="link" id="btnBack">근로자 화면으로</button>
+  </section>
+
+  <!-- 관리자: 메인 -->
+  <section id="vAdmin" class="hide">
+    <div class="tabs">
+      <button data-tab="tNow" class="on">현황</button>
+      <button data-tab="tFence">영역 설정</button>
+      <button data-tab="tLog">기록</button>
+    </div>
+
+    <div id="tNow">
+      <div class="row" style="margin-bottom:10px">
+        <input type="date" id="fDate" style="flex:2 1 160px">
+        <button id="btnRefresh" style="flex:1 1 90px">새로고침</button>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div class="card" style="margin-top:14px">
+        <h2>비상 점호</h2>
+        <p class="state" style="margin-top:0">시작하면 근로자 화면에 빨간 점호 안내가 뜹니다. 단톡방에 앱 링크를 보내 응답을 요청하세요.</p>
+        <div id="rollBox"></div>
+      </div>
+      <div class="card">
+        <h2>인원 목록</h2>
+        <div class="scroll"><table class="list" id="peopleTbl"></table></div>
+      </div>
+    </div>
+
+    <div id="tFence" class="hide">
+      <div class="card">
+        <h2>현장 영역 설정</h2>
+        <label for="fSite">현장 이름</label>
+        <input id="fSite" type="text" placeholder="○○항 건설공사">
+        <h3>영역 모양</h3>
+        <div class="seg"><button id="mCircle" class="on">원 (중심+반경)</button><button id="mPoly">다각형 (꼭짓점)</button></div>
+        <p class="state" id="fenceHelp"></p>
+        <div class="row">
+          <button id="btnMyLoc">내 위치로 이동</button>
+          <button id="btnSat">위성지도</button>
+          <button id="btnUndo" class="hide">마지막 점 취소</button>
+          <button id="btnClear" class="hide">모두 지우기</button>
+        </div>
+        <div id="map"></div>
+        <div id="radiusBox">
+          <label for="fR">반경: <span id="rTxt">100</span>m</label>
+          <input id="fR" type="range" min="20" max="1000" step="10" value="100" style="width:100%;min-height:44px">
+        </div>
+        <label for="fTol">GPS 오차 허용 (m)</label>
+        <input id="fTol" type="number" min="0" max="200" value="30">
+        <p class="state">영역 경계에서 이 거리 안쪽까지는 현장 안으로 인정합니다. 해안·고층 주변은 30~50m 권장.</p>
+        <button class="big go" id="btnSaveFence">영역 저장</button>
+        <div class="msg" id="fenceMsg"></div>
+      </div>
+    </div>
+
+    <div id="tLog" class="hide">
+      <div class="card">
+        <h2>출퇴근 기록</h2>
+        <div class="row">
+          <input type="date" id="fLogDate" style="flex:2 1 160px">
+          <button id="btnLoadLog" style="flex:1 1 80px">조회</button>
+          <button id="btnCsv" style="flex:1 1 110px">CSV 저장</button>
+        </div>
+        <p class="state">전체 원본은 구글 시트 '기록' 탭에 있습니다.</p>
+        <div class="scroll"><table class="list" id="logTbl"></table></div>
+      </div>
+    </div>
+    <button class="link" id="btnLogout">로그아웃</button>
+  </section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+/* ▼▼▼ 여기에 구글 Apps Script 웹앱 주소를 붙여 넣으세요 ▼▼▼ */
+const API_URL = 'https://script.google.com/macros/s/AKfycbwWVw0i1ROuWWbWrmaLNOlO_Ggbcb3SP4Bvw7mssgAZLOWYVapyZHeV9bE9s_hZD6y3/exec';
+/* ▲▲▲ */
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const store = {
+  get(k){ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } },
+  set(k,v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} },
+  del(k){ try{ localStorage.removeItem(k); }catch(e){} }
+};
+const views = ['vSetup','vConsent','vWorker','vLogin','vAdmin'];
+const show = v => views.forEach(x => $(x).classList.toggle('hide', x !== v));
+const say = (el, cls, txt) => { el.className = 'msg ' + cls; el.textContent = txt; };
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0,10); };
+
+async function api(body){
+  const r = await fetch(API_URL, { method:'POST', body: JSON.stringify(body) });
+  if (!r.ok) throw new Error('서버 응답 오류 ' + r.status);
+  return r.json();
+}
+
+function getPos(){
+  return new Promise((ok, no) => {
+    if (!navigator.geolocation) return no(new Error('이 휴대폰은 위치 기능을 지원하지 않습니다'));
+    navigator.geolocation.getCurrentPosition(
+      p => ok(p.coords),
+      e => no(new Error(e.code === 1 ? '위치 권한이 거부되었습니다. 휴대폰 설정 > 브라우저(크롬/사파리) > 위치에서 허용해 주세요.'
+                       : e.code === 3 ? '위치 확인 시간이 초과되었습니다. 야외에서 다시 눌러 주세요.'
+                       : '위치를 확인하지 못했습니다. GPS(위치)가 켜져 있는지 확인해 주세요.')),
+      { enableHighAccuracy:true, timeout:20000, maximumAge:0 });
+  });
+}
+
+let cfg = null;
+async function loadConfig(){
+  try{
+    cfg = await api({action:'config'});
+    if (cfg.siteName) { $('siteTitle').textContent = cfg.siteName; document.title = cfg.siteName + ' 인원체크'; }
+    const roll = cfg.roll;
+    $('rollBanner').classList.toggle('hide', !roll);
+    if (roll) $('rollMemo').textContent = (roll.memo ? roll.memo + ' — ' : '') + roll.start + ' 시작. 지금 위치를 확인해 응답해 주세요.';
+  }catch(e){ /* 오프라인이어도 화면은 표시 */ }
+}
+
+/* ---------- 근로자 ---------- */
+function me(){ return store.get('worker'); }
+function deviceId(){
+  let id = store.get('deviceId');
+  if (!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2,8); store.set('deviceId', id); }
+  return id;
+}
+function renderWho(){
+  const w = me(), last = store.get('last');
+  $('who').innerHTML = '<b>' + esc(w.name) + '</b> · ' + esc(w.team || '소속 미입력') +
+    (last ? '<br>마지막 기록: ' + esc(last.type) + ' ' + esc(last.time) : '');
+}
+function startWorker(){
+  if (!me()) { show('vConsent'); return; }
+  show('vWorker'); renderWho(); loadConfig();
+}
+
+$('btnConsent').onclick = () => {
+  const name = $('fName').value.trim(), team = $('fTeam').value.trim(), phone4 = $('fPhone').value.trim();
+  const m = $('consentMsg');
+  if (!name) return say(m,'bad','이름을 입력해 주세요.');
+  if (phone4 && !/^\d{4}$/.test(phone4)) return say(m,'bad','휴대폰 뒤 4자리는 숫자 4개로 입력해 주세요.');
+  if (!$('c1').checked || !$('c2').checked) return say(m,'bad','두 가지 필수 항목에 모두 동의해야 사용할 수 있습니다.');
+  const old = me();
+  store.set('worker', { name, team, phone4, consentAt: old?.consentAt || new Date().toISOString() });
+  startWorker();
+};
+
+async function doCheck(type, btn, msgEl){
+  const label = {in:'출근', out:'퇴근', roll:'점호 응답'}[type];
+  btn.disabled = true; say(msgEl,'info','위치 확인 중… 잠시만 기다려 주세요.');
+  try{
+    const c = await getPos();
+    if (c.accuracy > 200) throw new Error('위치 정확도가 낮습니다(오차 약 ' + Math.round(c.accuracy) + 'm). 건물 밖으로 나와 다시 눌러 주세요.');
+    const w = me();
+    const r = await api({ action:'check', type, name:w.name, team:w.team, phone4:w.phone4, consentAt:w.consentAt,
+      lat:c.latitude, lng:c.longitude, acc:c.accuracy, deviceId:deviceId(), rollId: cfg?.roll?.id || '' });
+    if (!r.ok) throw new Error(r.msg);
+    if (!r.saved) { say(msgEl,'bad', r.msg + ' 현장 안에서 다시 눌러 주세요.'); return; }
+    store.set('last', { type: label, time: r.time.slice(5,16) });
+    renderWho();
+    if (type === 'roll') { say(msgEl, r.inside ? 'ok' : 'bad', r.inside ? '응답 완료 — 현장 안으로 확인됐습니다.' : '응답 완료 — 현장 밖(약 ' + r.distance + 'm)으로 기록됐습니다.'); }
+    else say(msgEl, 'ok', label + ' 완료 ✓  ' + r.time.slice(11,16) + (type === 'out' && !r.inside ? ' (현장 밖에서 퇴근 처리)' : ''));
+  }catch(e){ say(msgEl,'bad', e.message); }
+  finally{ btn.disabled = false; }
+}
+$('btnIn').onclick = () => doCheck('in', $('btnIn'), $('workMsg'));
+$('btnOut').onclick = () => doCheck('out', $('btnOut'), $('workMsg'));
+$('btnRoll').onclick = () => doCheck('roll', $('btnRoll'), $('workMsg'));
+$('btnEdit').onclick = () => {
+  const w = me(); $('fName').value = w.name; $('fTeam').value = w.team; $('fPhone').value = w.phone4 || '';
+  $('c1').checked = $('c2').checked = true; show('vConsent');
+};
+$('btnWithdraw').onclick = () => {
+  const m = $('workMsg');
+  if (m.dataset.confirm !== '1') { m.dataset.confirm = '1'; say(m,'bad','한 번 더 누르면 이 휴대폰의 등록 정보가 지워집니다. 이미 저장된 기록 삭제는 안전관리자에게 요청해 주세요.'); return; }
+  store.del('worker'); store.del('last'); m.dataset.confirm = ''; $('c1').checked = $('c2').checked = false;
+  ['fName','fTeam','fPhone'].forEach(i => $(i).value = ''); show('vConsent');
+};
+$('btnAdminLink').onclick = () => { location.hash = 'admin'; };
+setInterval(() => { if (!$('vWorker').classList.contains('hide')) loadConfig(); }, 60000);
+
+/* ---------- 관리자 ---------- */
+let pin = '';
+try { pin = sessionStorage.getItem('pin') || ''; } catch(e){}
+$('btnBack').onclick = () => { location.hash = ''; };
+$('btnLogin').onclick = async () => {
+  const p = $('fPin').value.trim(), m = $('loginMsg');
+  say(m,'info','확인 중…');
+  try{
+    const r = await api({action:'login', pin:p});
+    if (!r.ok) return say(m,'bad', r.msg);
+    pin = p; try{ sessionStorage.setItem('pin', p); }catch(e){}
+    m.className = 'msg'; startAdmin();
+  }catch(e){ say(m,'bad', e.message); }
+};
+$('btnLogout').onclick = () => { pin = ''; try{ sessionStorage.removeItem('pin'); }catch(e){} location.hash = ''; };
+
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  ['tNow','tFence','tLog'].forEach(t => $(t).classList.toggle('hide', t !== b.dataset.tab));
+  if (b.dataset.tab === 'tFence') initMap();
+  if (b.dataset.tab === 'tLog') loadLog();
+});
+
+let timer = null;
+function startAdmin(){
+  show('vAdmin'); $('subTitle').textContent = '관리자';
+  if (!$('fDate').value) $('fDate').value = today();
+  if (!$('fLogDate').value) $('fLogDate').value = today();
+  loadStatus();
+  clearInterval(timer); timer = setInterval(() => { if (!$('tNow').classList.contains('hide')) loadStatus(); }, 30000);
+}
+
+async function loadStatus(){
+  try{
+    const r = await api({action:'status', pin, date:$('fDate').value});
+    if (!r.ok) throw new Error(r.msg);
+    const stats = [['main','현재 현장 인원', r.onSite + '명'], ['','현장 밖 (퇴근·이탈)', r.left + '명'], ['','오늘 다녀간 인원', (r.onSite + r.left) + '명']];
+    if (r.roll) stats.push(['','점호 현장내 / 밖', r.rollIn + ' / ' + r.rollOut], ['','점호 미응답', r.rollNone + '명']);
+    $('stats').innerHTML = stats.map(s => '<div class="stat ' + s[0] + '">' + esc(s[1]) + '<b>' + esc(s[2]) + '</b></div>').join('');
+    $('rollBox').innerHTML = r.roll
+      ? '<p><b>진행 중</b> · ' + esc(r.roll.start) + ' 시작 ' + esc(r.roll.memo) + '</p><button class="big out" id="btnRollEnd">점호 종료</button>'
+      : '<label for="fRollMemo">안내 문구 (선택)</label><input id="fRollMemo" type="text" placeholder="화재 대피 — 집결지로 이동 후 응답"><button class="big go" id="btnRollStart">점호 시작</button>';
+    const rb = $('btnRollStart'), re = $('btnRollEnd');
+    if (rb) rb.onclick = () => rollAction('rollStart', $('fRollMemo').value);
+    if (re) re.onclick = () => rollAction('rollEnd');
+    const head = '<tr><th>소속</th><th>이름</th><th>뒤4</th><th>첫 진입</th><th>상태</th><th>방식</th>' + (r.roll ? '<th>점호</th>' : '') + '</tr>';
+    $('peopleTbl').innerHTML = r.people.length ? head + r.people.map(p =>
+      '<tr><td class="w">' + esc(p.team) + '</td><td>' + esc(p.name) + '</td><td>' + esc(p.phone4) + '</td><td>' + esc(p.firstIn) + '</td><td>' +
+      (p.state === 'in' ? '<span class="tag t-in">현장 ' + esc(p.lastTime) + '</span>' : p.state === 'out' ? '<span class="tag t-out">' + esc(p.lastType.replace(/\(.*\)/,'')) + ' ' + esc(p.lastTime) + '</span>' : '-') + '</td><td>' + (p.auto ? '앱 자동' : '버튼') + '</td>' +
+      (r.roll ? '<td>' + (p.roll === '현장내' ? '<span class="tag t-in">현장내</span>' : p.roll === '현장밖' ? '<span class="tag t-bad">현장밖</span>' : (p.state === 'in' ? '<span class="tag t-bad">미응답</span>' : '')) + '</td>' : '') +
+      '</tr>').join('') : '<tr><td>이 날짜의 기록이 없습니다.</td></tr>';
+  }catch(e){ $('stats').innerHTML = '<div class="msg bad">' + esc(e.message) + '</div>'; }
+}
+async function rollAction(action, memo){
+  try{ const r = await api({action, pin, memo}); if (!r.ok) throw new Error(r.msg); loadStatus(); }
+  catch(e){ $('rollBox').insertAdjacentHTML('beforeend', '<div class="msg bad">' + esc(e.message) + '</div>'); }
+}
+$('btnRefresh').onclick = loadStatus;
+$('fDate').onchange = loadStatus;
+
+/* 영역 지도 */
+let map, street, sat, mode = 'circle', center = null, radius = 100, pts = [], layer = null, marks = [];
+function setMode(m){
+  mode = m;
+  $('mCircle').classList.toggle('on', m === 'circle'); $('mPoly').classList.toggle('on', m === 'polygon');
+  $('radiusBox').classList.toggle('hide', m !== 'circle');
+  $('btnUndo').classList.toggle('hide', m !== 'polygon'); $('btnClear').classList.toggle('hide', m !== 'polygon');
+  $('fenceHelp').textContent = m === 'circle'
+    ? '지도에서 현장 중심을 누르고, 아래 막대로 반경을 조절하세요.'
+    : '현장 경계를 따라 꼭짓점을 차례로 누르세요 (3개 이상). 해안·부두처럼 긴 현장에 알맞습니다.';
+  draw();
+}
+function draw(){
+  if (!map) return;
+  if (layer) map.removeLayer(layer); marks.forEach(x => map.removeLayer(x)); marks = []; layer = null;
+  const st = { color:'#1b1d1f', weight:3, fillColor:'#ffd400', fillOpacity:.35 };
+  if (mode === 'circle' && center) layer = L.circle(center, Object.assign({ radius }, st)).addTo(map);
+  if (mode === 'polygon' && pts.length) {
+    layer = (pts.length >= 3 ? L.polygon(pts, st) : L.polyline(pts, st)).addTo(map);
+    marks = pts.map(p => L.circleMarker(p, { radius:6, color:'#1b1d1f', fillColor:'#fff', fillOpacity:1, weight:2 }).addTo(map));
+  }
+}
+function initMap(){
+  if (map) { setTimeout(() => map.invalidateSize(), 50); return; }
+  if (typeof L === 'undefined') { say($('fenceMsg'),'bad','지도를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요.'); return; }
+  map = L.map('map').setView([37.39, 126.73], 15);
+  street = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'© OpenStreetMap' }).addTo(map);
+  sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom:19, attribution:'© Esri' });
+  map.on('click', e => {
+    if (mode === 'circle') center = [e.latlng.lat, e.latlng.lng];
+    else pts.push([e.latlng.lat, e.latlng.lng]);
+    draw();
+  });
+  if (cfg?.siteName) $('fSite').value = cfg.siteName;
+  if (cfg?.tolerance != null) $('fTol').value = cfg.tolerance;
+  const f = cfg?.fence;
+  if (f?.type === 'circle') { center = [f.lat, f.lng]; radius = f.r; $('fR').value = f.r; $('rTxt').textContent = f.r; setMode('circle'); map.setView(center, 16); }
+  else if (f?.type === 'polygon') { pts = f.pts; setMode('polygon'); map.fitBounds(pts); }
+  else setMode('circle');
+  setTimeout(() => map.invalidateSize(), 50);
+}
+$('mCircle').onclick = () => setMode('circle');
+$('mPoly').onclick = () => setMode('polygon');
+$('fR').oninput = () => { radius = Number($('fR').value); $('rTxt').textContent = radius; draw(); };
+$('btnUndo').onclick = () => { pts.pop(); draw(); };
+$('btnClear').onclick = () => { pts = []; draw(); };
+$('btnSat').onclick = () => {
+  if (map.hasLayer(sat)) { map.removeLayer(sat); street.addTo(map); $('btnSat').textContent = '위성지도'; }
+  else { map.removeLayer(street); sat.addTo(map); $('btnSat').textContent = '일반지도'; }
+};
+$('btnMyLoc').onclick = async () => {
+  try{ const c = await getPos(); map.setView([c.latitude, c.longitude], 17); if (mode === 'circle' && !center) { center = [c.latitude, c.longitude]; draw(); } }
+  catch(e){ say($('fenceMsg'),'bad', e.message); }
+};
+$('btnSaveFence').onclick = async () => {
+  const m = $('fenceMsg');
+  let fence;
+  if (mode === 'circle') { if (!center) return say(m,'bad','지도에서 현장 중심을 먼저 눌러 주세요.'); fence = { type:'circle', lat:center[0], lng:center[1], r:radius }; }
+  else { if (pts.length < 3) return say(m,'bad','꼭짓점을 3개 이상 찍어 주세요.'); fence = { type:'polygon', pts }; }
+  say(m,'info','저장 중…');
+  try{
+    const r = await api({ action:'saveFence', pin, fence, siteName:$('fSite').value.trim(), tolerance:Number($('fTol').value) });
+    if (!r.ok) throw new Error(r.msg);
+    say(m,'ok', r.msg); await loadConfig();
+  }catch(e){ say(m,'bad', e.message); }
+};
+
+/* 기록 */
+let logData = null;
+async function loadLog(){
+  try{
+    const r = await api({action:'records', pin, date:$('fLogDate').value});
+    if (!r.ok) throw new Error(r.msg);
+    logData = r;
+    $('logTbl').innerHTML = r.rows.length
+      ? '<tr>' + r.head.map(h => '<th>' + esc(h) + '</th>').join('') + '</tr>' + r.rows.map(x => '<tr>' + x.map(v => '<td>' + esc(v) + '</td>').join('') + '</tr>').join('')
+      : '<tr><td>기록이 없습니다.</td></tr>';
+  }catch(e){ $('logTbl').innerHTML = '<tr><td>' + esc(e.message) + '</td></tr>'; }
+}
+$('btnLoadLog').onclick = loadLog;
+$('btnCsv').onclick = () => {
+  if (!logData || !logData.rows.length) return;
+  const q = v => '"' + String(v).replace(/"/g,'""') + '"';
+  const csv = '﻿' + [logData.head, ...logData.rows].map(r => r.map(q).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type:'text/csv' }));
+  a.download = '출퇴근기록_' + $('fLogDate').value + '.csv'; a.click();
+};
+
+/* ---------- 라우팅 ---------- */
+async function route(){
+  if (!API_URL || API_URL.indexOf('PASTE_') === 0) { show('vSetup'); return; }
+  if (location.hash === '#admin') {
+    $('subTitle').textContent = '관리자';
+    if (!cfg) await loadConfig();
+    if (pin) startAdmin(); else show('vLogin');
+  } else {
+    $('subTitle').textContent = 'GPS 출근 확인';
+    clearInterval(timer); startWorker();
+  }
+}
+window.addEventListener('hashchange', route);
+route();
+}
+</script>
+</body>
+</html>
